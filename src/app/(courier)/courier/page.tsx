@@ -63,7 +63,11 @@ export default function CourierPage() {
 
       if (res.ok) {
         const owner = res.headers.get('X-Courier-Account');
-        if (!owner) return;
+        if (!owner) {
+          const data: Delivery[] = await res.json();
+          setDeliveries(data.filter(d => d.status !== 'DELIVERED' && d.status !== 'CANCELLED'));
+          return;
+        }
         if (account.current !== owner) {
           account.current = owner;
           sessionStorage.setItem('rotix-courier-account', owner);
@@ -98,8 +102,8 @@ export default function CourierPage() {
         isFirstLoadRef.current = false;
 
         snapshot.current = filteredDeliveries.filter(d => d.status === 'IN_TRANSIT');
-        await writeOffline(account.current, { deliveries: snapshot.current, pending: queue.current });
         setDeliveries(filteredDeliveries.filter(d => !queue.current.some(q => q.id === d.id)));
+        try { await writeOffline(account.current, { deliveries: snapshot.current, pending: queue.current }); } catch (error) { console.warn('Cache offline indisponível', error); }
       }
     } catch (error) {
       console.error(
@@ -200,13 +204,13 @@ export default function CourierPage() {
   }, [fetchDeliveries]);
 
   useEffect(() => {
-    const update = () => { setOnline(navigator.onLine); if (navigator.onLine) void syncPending(); };
+    const update = () => { setOnline(navigator.onLine); if (navigator.onLine) { if (queue.current.length) void syncPending(); else void fetchDeliveries(true); } };
     update();
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
     const timer = window.setInterval(update, 5000);
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); window.clearInterval(timer); };
-  }, [syncPending]);
+  }, [syncPending, fetchDeliveries]);
 
   const handleUpdateStatus = async (
     id: string,
