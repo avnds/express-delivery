@@ -107,3 +107,19 @@ self.addEventListener('fetch', event => {
     return response;
   })());
 });
+
+
+// Remove caches legados de navegação, sem tocar no IndexedDB.
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        const url = new URL(request.url);
+        if (url.origin === self.location.origin && url.pathname === '/courier') {
+          await cache.delete(request);
+        }
+      }
+    }
+  })());
+});
