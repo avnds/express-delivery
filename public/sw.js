@@ -91,3 +91,19 @@ self.addEventListener('notificationclick', (event) => {
     })
   );
 });
+
+// Cache apenas recursos estáticos públicos; nunca respostas autenticadas da API.
+const OFFLINE_ASSETS = 'rotix-static-v1';
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (!url.pathname.startsWith('/_next/static/') && url.pathname !== '/sounds/nova-entrega.mp3') return;
+  event.respondWith((async () => {
+    const cache = await caches.open(OFFLINE_ASSETS);
+    const saved = await cache.match(event.request);
+    if (saved) return saved;
+    const response = await fetch(event.request);
+    if (response.ok) await cache.put(event.request, response.clone());
+    return response;
+  })());
+});
