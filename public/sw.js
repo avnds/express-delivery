@@ -107,3 +107,30 @@ self.addEventListener('fetch', event => {
     return response;
   })());
 });
+
+
+// Documento do entregador: rede primeiro, fallback apenas em falha de conexão.
+const COURIER_DOCUMENT = 'rotix-courier-document-v1';
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/api/auth/logout' || (event.request.mode === 'navigate' && url.pathname === '/login')) {
+    event.waitUntil(caches.delete(COURIER_DOCUMENT));
+    return;
+  }
+  if (event.request.method !== 'GET' || event.request.mode !== 'navigate' || url.pathname !== '/courier') return;
+  event.respondWith((async () => {
+    const cache = await caches.open(COURIER_DOCUMENT);
+    try {
+      const response = await fetch(event.request);
+      if (response.ok && !response.redirected && response.headers.get('content-type')?.includes('text/html')) {
+        await cache.put('/courier', response.clone());
+      } else {
+        await cache.delete('/courier');
+      }
+      return response;
+    } catch {
+      return await cache.match('/courier') || new Response('Abra o Rotix com internet antes de usar offline.', {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8'}});
+    }
+  })());
+});
