@@ -240,9 +240,10 @@ export default function CourierPage() {
     try {
       const coordinates = newStatus === 'DELIVERED' && navigator.geolocation
         ? await new Promise<{ latitude?: number; longitude?: number }>((resolve) => {
+            const fallback = window.setTimeout(() => resolve({}), 6000);
             navigator.geolocation.getCurrentPosition(
-              ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude }),
-              () => resolve({}),
+              ({ coords }) => { window.clearTimeout(fallback); resolve({ latitude: coords.latitude, longitude: coords.longitude }); },
+              () => { window.clearTimeout(fallback); resolve({}); },
               { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
             );
           })
@@ -281,7 +282,8 @@ export default function CourierPage() {
         alert('Falha ao atualizar o status.');
       }
     } catch {
-      alert('Erro de rede ao atualizar status.');
+      setSyncError('Não foi possível salvar a conclusão local. Tente novamente.');
+      alert('Não foi possível salvar a alteração. Tente novamente.');
     }
   };
 
