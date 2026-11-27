@@ -186,11 +186,20 @@ export async function PATCH(
           );
         }
 
+        if (item.status === 'DELIVERED') {
+          return NextResponse.json({ success: true, alreadyDelivered: true });
+        }
+
         if (item.status !== 'IN_TRANSIT') {
           return NextResponse.json(
             { error: 'A entrega não está em rota.' },
             { status: 409 }
           );
+        }
+
+        const hasCoordinates = typeof latitude === 'number' && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 && typeof longitude === 'number' && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
+        if ((latitude !== undefined || longitude !== undefined) && !hasCoordinates) {
+          return NextResponse.json({ error: 'Coordenadas inválidas.' }, { status: 400 });
         }
 
         const updatedCompletionNotes =
@@ -214,7 +223,9 @@ export async function PATCH(
             SET
               status = 'DELIVERED',
               completion_notes = ?,
-              delivery_fee = ?
+              delivery_fee = ?,
+              lat = CASE WHEN ? THEN ? ELSE lat END,
+              lng = CASE WHEN ? THEN ? ELSE lng END
             WHERE id = ?
               AND courier_id = ?
               AND status = 'IN_TRANSIT'
@@ -222,6 +233,10 @@ export async function PATCH(
           args: [
             updatedCompletionNotes,
             updatedDeliveryFee,
+            hasCoordinates ? 1 : 0,
+            hasCoordinates ? latitude : null,
+            hasCoordinates ? 1 : 0,
+            hasCoordinates ? longitude : null,
             id,
             session.userId,
           ],
@@ -242,6 +257,10 @@ export async function PATCH(
               error
             );
           }
+        }
+
+        if (updateResult.rowsAffected === 0) {
+          return NextResponse.json({ error: 'Estado da entrega alterado; tente novamente.' }, { status: 409 });
         }
 
         return NextResponse.json({
