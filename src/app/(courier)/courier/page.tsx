@@ -31,6 +31,7 @@ export default function CourierPage() {
   const queue = useRef<OfflineCompletion[]>([]);
   const snapshot = useRef<Delivery[]>([]);
   const fetchVersion = useRef(0);
+  const [localCount, setLocalCount] = useState<number | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const previousDeliveryIdsRef = useRef<string[]>([]);
@@ -69,6 +70,7 @@ export default function CourierPage() {
         const owner = res.headers.get('X-Courier-Account');
         if (!owner) {
           const data: Delivery[] = await res.json();
+          setSyncError('API sem identificação da conta; lista offline não atualizada.');
           setDeliveries(data.filter(d => d.status !== 'DELIVERED' && d.status !== 'CANCELLED'));
           return;
         }
@@ -112,7 +114,7 @@ export default function CourierPage() {
         isFirstLoadRef.current = false;
 
         snapshot.current = filteredDeliveries;
-        try { await writeOffline(owner, { deliveries: snapshot.current, pending: queue.current }); } catch (error) { setSyncError('Não foi possível atualizar a lista offline.'); console.warn('Cache offline indisponível', error); }
+        try { await writeOffline(owner, { deliveries: snapshot.current, pending: queue.current }); const verified = await readOffline<Delivery>(owner); setLocalCount(verified?.deliveries.length ?? 0); if (verified?.deliveries.map(d => d.id).join(',') !== filteredDeliveries.map(d => d.id).join(',')) setSyncError('Lista local divergente da API.'); } catch (error) { setSyncError('Não foi possível atualizar a lista offline.'); console.warn('Cache offline indisponível', error); }
         if (version === fetchVersion.current) setDeliveries(filteredDeliveries.filter(d => !queue.current.some(q => q.id === d.id)));
       }
     } catch (error) {
@@ -139,6 +141,7 @@ export default function CourierPage() {
               queue.current = saved.pending;
               snapshot.current = saved.deliveries;
               setPendingCount(saved.pending.length);
+              setLocalCount(saved.deliveries.length);
               setDeliveries(saved.deliveries.filter(d => !saved.pending.some(q => q.id === d.id)));
             }
           }
@@ -303,6 +306,7 @@ export default function CourierPage() {
         <div role="status" className="rounded-xl border p-3 text-sm">
           {online ? 'Online' : 'Offline'} · {pendingCount} conclusão(ões) pendente(s)
           {syncError && <p>{syncError}</p>}
+          <p>Cache local: {localCount === null ? 'não verificado' : localCount + ' entrega(s)'} · revisão 2</p>
           {online && pendingCount > 0 && <button type="button" onClick={() => void syncPending()} className="underline ml-2">Sincronizar agora</button>}
         </div>
         {isLoading ? (
