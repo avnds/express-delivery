@@ -61,6 +61,7 @@ export default function CourierPage() {
         cache: 'no-store',
       });
 
+      if (!res.ok) { setSyncError('Falha ao consultar entregas: HTTP ' + res.status); return; }
       if (res.ok) {
         const owner = res.headers.get('X-Courier-Account');
         if (!owner) {
@@ -70,9 +71,14 @@ export default function CourierPage() {
         }
         if (account.current !== owner) {
           account.current = owner;
-          sessionStorage.setItem('rotix-courier-account', owner);
-          const saved = await readOffline<Delivery>(owner);
-          queue.current = saved?.pending ?? [];
+          queue.current = [];
+          try {
+            sessionStorage.setItem('rotix-courier-account', owner);
+            const saved = await readOffline<Delivery>(owner);
+            queue.current = saved?.pending ?? [];
+          } catch (error) {
+            console.warn('Armazenamento local indisponível', error);
+          }
           setPendingCount(queue.current.length);
         }
         const data: Delivery[] = await res.json();
@@ -106,6 +112,7 @@ export default function CourierPage() {
         try { await writeOffline(account.current, { deliveries: snapshot.current, pending: queue.current }); } catch (error) { console.warn('Cache offline indisponível', error); }
       }
     } catch (error) {
+      setSyncError('Não foi possível carregar as entregas.');
       console.error(
         'Erro ao carregar entregas do entregador:',
         error
@@ -205,7 +212,7 @@ export default function CourierPage() {
 
   useEffect(() => {
     const update = () => { setOnline(navigator.onLine); if (navigator.onLine) { if (queue.current.length) void syncPending(); else void fetchDeliveries(true); } };
-    update();
+    setOnline(navigator.onLine);
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
