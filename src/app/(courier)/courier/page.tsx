@@ -208,8 +208,7 @@ export default function CourierPage() {
     update();
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
-    const timer = window.setInterval(update, 5000);
-    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); window.clearInterval(timer); };
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, [syncPending, fetchDeliveries]);
 
   const handleUpdateStatus = async (
