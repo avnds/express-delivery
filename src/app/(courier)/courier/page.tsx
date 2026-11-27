@@ -61,7 +61,18 @@ export default function CourierPage() {
         cache: 'no-store',
       });
 
-      if (!res.ok) { setSyncError('Falha ao consultar entregas: HTTP ' + res.status); return; }
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          sessionStorage.removeItem('rotix-courier-account');
+          account.current = '';
+          queue.current = [];
+          snapshot.current = [];
+          setDeliveries([]);
+          setPendingCount(0);
+        }
+        setSyncError('Falha ao consultar entregas: HTTP ' + res.status);
+        return;
+      }
       if (res.ok) {
         const owner = res.headers.get('X-Courier-Account');
         if (!owner) {
@@ -284,6 +295,7 @@ export default function CourierPage() {
         method: 'POST',
       });
     } finally {
+      sessionStorage.removeItem('rotix-courier-account');
       router.push('/login');
       router.refresh();
     }
