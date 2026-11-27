@@ -106,7 +106,7 @@ export async function GET(request: Request) {
       });
     }
 
-    return NextResponse.json(result.rows);
+    return NextResponse.json(result.rows, { headers: { 'Cache-Control': 'no-store', ...(session.role === 'COURIER' ? { 'X-Courier-Account': session.userId } : {}) } });
   } catch (error) {
     console.error('Erro na API GET:', error);
 
