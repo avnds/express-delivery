@@ -143,6 +143,15 @@ export default function CourierPage() {
     }
   ) => {
     try {
+      const coordinates = newStatus === 'DELIVERED' && navigator.geolocation
+        ? await new Promise<{ latitude?: number; longitude?: number }>((resolve) => {
+            navigator.geolocation.getCurrentPosition(
+              ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude }),
+              () => resolve({}),
+              { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+            );
+          })
+        : {};
       const res = await fetch(`/api/deliveries/${id}`, {
         method: 'PATCH',
         headers: {
@@ -151,6 +160,7 @@ export default function CourierPage() {
         body: JSON.stringify({
           status: newStatus,
           ...extraData,
+          ...coordinates,
         }),
       });
 
