@@ -129,6 +129,10 @@ export async function PATCH(
      */
 
     if (session.role === 'COURIER') {
+      const expectedAccount = request.headers.get('X-Courier-Account');
+      if (expectedAccount && expectedAccount !== String(session.userId)) {
+        return NextResponse.json({ error: 'Conta da fila não corresponde à sessão.' }, { status: 403 });
+      }
 
       // COLETAR:
       // A entrega precisa estar disponível.
@@ -149,8 +153,9 @@ export async function PATCH(
               courier_id = ?
             WHERE id = ?
               AND status = 'PENDING'
+              AND (courier_id IS NULL OR courier_id = ?)
           `,
-          args: [session.userId, id],
+          args: [session.userId, id, session.userId],
         });
 
         /*
@@ -170,6 +175,7 @@ export async function PATCH(
           }
         }
 
+        if (updateResult.rowsAffected === 0) return NextResponse.json({ error: 'Entrega indisponível para coleta.' }, { status: 409 });
         return NextResponse.json({
           success: true,
           message: 'Entrega coletada com sucesso.',
