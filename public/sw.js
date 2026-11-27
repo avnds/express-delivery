@@ -109,17 +109,30 @@ self.addEventListener('fetch', event => {
 });
 
 
-// Remove caches legados de navegação, sem tocar no IndexedDB.
-self.addEventListener('activate', event => {
-  event.waitUntil((async () => {
-    for (const name of await caches.keys()) {
-      const cache = await caches.open(name);
-      for (const request of await cache.keys()) {
-        const url = new URL(request.url);
-        if (url.origin === self.location.origin && url.pathname === '/courier') {
-          await cache.delete(request);
-        }
+
+// Versão do protocolo de navegação offline. Recursos Next têm nomes com hash.
+const PAGE_CACHE = 'rotix-courier-page-v2';
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/api/auth/logout' || (event.request.mode === 'navigate' && url.pathname === '/login')) {
+    event.waitUntil(caches.delete(PAGE_CACHE));
+    return;
+  }
+  if (event.request.mode !== 'navigate' || event.request.method !== 'GET' || url.pathname !== '/courier') return;
+  event.respondWith((async () => {
+    try {
+      const response = await fetch(event.request, {cache: 'no-store'});
+      const cache = await caches.open(PAGE_CACHE);
+      if (response.ok && !response.redirected && response.headers.get('content-type')?.includes('text/html')) {
+        await cache.put('/courier', response.clone());
+      } else {
+        await cache.delete('/courier');
       }
+      return response;
+    } catch {
+      const cache = await caches.open(PAGE_CACHE);
+      return await cache.match('/courier') || new Response('Abra a tela do entregador online antes de usar offline.', {status: 503, headers: {'Content-Type':'text/plain; charset=utf-8'}});
     }
   })());
 });
