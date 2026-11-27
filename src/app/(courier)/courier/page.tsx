@@ -187,7 +187,7 @@ export default function CourierPage() {
     busy.current = true;
     try {
       const check = await fetch('/api/deliveries', { cache: 'no-store' });
-      if (!check.ok || check.headers.get('X-Courier-Account') !== account.current) return;
+      if (!check.ok || check.headers.get('X-Courier-Account') !== account.current) { setSyncError('Não foi possível validar a conta: HTTP ' + check.status); return; }
       while (queue.current.length) {
         const action = queue.current[0];
         const res = await fetch(`/api/deliveries/${action.id}`, {
@@ -209,6 +209,10 @@ export default function CourierPage() {
     } catch { setSyncError('Aguardando conexão para sincronizar.'); }
     finally { busy.current = false; }
   }, [fetchDeliveries]);
+
+  useEffect(() => {
+    if (online && pendingCount > 0) void syncPending();
+  }, [online, pendingCount, syncPending]);
 
   useEffect(() => {
     const update = () => { setOnline(navigator.onLine); if (navigator.onLine) { if (queue.current.length) void syncPending(); else void fetchDeliveries(true); } };
@@ -295,6 +299,7 @@ export default function CourierPage() {
         <div role="status" className="rounded-xl border p-3 text-sm">
           {online ? 'Online' : 'Offline'} · {pendingCount} conclusão(ões) pendente(s)
           {syncError && <p>{syncError}</p>}
+          {online && pendingCount > 0 && <button type="button" onClick={() => void syncPending()} className="underline ml-2">Sincronizar agora</button>}
         </div>
         {isLoading ? (
           <div className="flex flex-col items-center justify-center p-8 text-slate-400 text-xs gap-2">
