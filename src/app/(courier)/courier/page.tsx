@@ -191,7 +191,7 @@ export default function CourierPage() {
       while (queue.current.length) {
         const action = queue.current[0];
         const res = await fetch(`/api/deliveries/${action.id}`, {
-          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-Courier-Account': account.current },
           body: JSON.stringify(action.payload),
         });
         if (!res.ok) {
