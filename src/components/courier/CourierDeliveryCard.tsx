@@ -30,7 +30,7 @@ interface CourierDeliveryCardProps {
       completion_notes?: string;
       delivery_fee?: number;
     }
-  ) => void;
+  ) => void | Promise<void>;
 }
 
 export function CourierDeliveryCard({
@@ -47,6 +47,7 @@ export function CourierDeliveryCard({
   onUpdateStatus,
 }: CourierDeliveryCardProps) {
   const [isCompleting, setIsCompleting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [notesInput, setNotesInput] = useState(completionNotes || '');
 
   const handleOpenGPS = () => {
@@ -65,10 +66,13 @@ export function CourierDeliveryCard({
 
   const cleanPhone = phone ? phone.replace(/\D/g, '') : '';
 
-  const handleSaveDelivery = (
+  const handleSaveDelivery = async (
     targetStatus: 'IN_TRANSIT' | 'DELIVERED' = 'DELIVERED'
   ) => {
-    onUpdateStatus(id, targetStatus, {
+    if (saving) return;
+    setSaving(true);
+    try {
+    await onUpdateStatus(id, targetStatus, {
       completion_notes: notesInput,
       delivery_fee:
         deliveryFee !== undefined && deliveryFee !== null
@@ -76,7 +80,7 @@ export function CourierDeliveryCard({
           : 0,
     });
 
-    setIsCompleting(false);
+    } finally { setSaving(false); }
   };
 
   return (
@@ -233,11 +237,12 @@ export function CourierDeliveryCard({
 
             <button
               type="button"
+              disabled={saving}
               onClick={() => handleSaveDelivery('DELIVERED')}
               className="w-full min-h-14 bg-[#002B5C] hover:bg-[#00234D] text-white font-extrabold text-base rounded-xl flex items-center justify-center gap-2 transition shadow-md"
             >
               <Save className="h-5 w-5" />
-              <span>Salvar e Concluir</span>
+              <span>{saving ? 'Salvando / obtendo GPS...' : 'Salvar e Concluir'}</span>
             </button>
 
           </div>
