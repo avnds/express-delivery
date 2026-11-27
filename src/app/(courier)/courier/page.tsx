@@ -30,6 +30,7 @@ export default function CourierPage() {
   const account = useRef('');
   const queue = useRef<OfflineCompletion[]>([]);
   const snapshot = useRef<Delivery[]>([]);
+  const fetchVersion = useRef(0);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const previousDeliveryIdsRef = useRef<string[]>([]);
@@ -54,6 +55,7 @@ export default function CourierPage() {
   }, []);
 
   const fetchDeliveries = useCallback(async (isSilent = false) => {
+    const version = ++fetchVersion.current;
     if (!isSilent) setIsLoading(true);
 
     try {
@@ -61,6 +63,7 @@ export default function CourierPage() {
         cache: 'no-store',
       });
 
+      if (version !== fetchVersion.current) return;
       if (!res.ok) { setSyncError('Falha ao consultar entregas: HTTP ' + res.status); return; }
       if (res.ok) {
         const owner = res.headers.get('X-Courier-Account');
@@ -83,6 +86,7 @@ export default function CourierPage() {
         }
         const data: Delivery[] = await res.json();
 
+        if (version !== fetchVersion.current) return;
         const filteredDeliveries = data.filter(
           (d) =>
             d.status !== 'DELIVERED' &&
@@ -107,9 +111,9 @@ export default function CourierPage() {
         previousDeliveryIdsRef.current = currentIds;
         isFirstLoadRef.current = false;
 
-        snapshot.current = filteredDeliveries.filter(d => d.status === 'IN_TRANSIT');
-        setDeliveries(filteredDeliveries.filter(d => !queue.current.some(q => q.id === d.id)));
-        try { await writeOffline(account.current, { deliveries: snapshot.current, pending: queue.current }); } catch (error) { console.warn('Cache offline indisponível', error); }
+        snapshot.current = filteredDeliveries;
+        try { await writeOffline(owner, { deliveries: snapshot.current, pending: queue.current }); } catch (error) { setSyncError('Não foi possível atualizar a lista offline.'); console.warn('Cache offline indisponível', error); }
+        if (version === fetchVersion.current) setDeliveries(filteredDeliveries.filter(d => !queue.current.some(q => q.id === d.id)));
       }
     } catch (error) {
       setSyncError('Não foi possível carregar as entregas.');
@@ -241,7 +245,7 @@ export default function CourierPage() {
           })
         : {};
       if (newStatus === 'DELIVERED') {
-        if (!account.current || !snapshot.current.some(d => d.id === id)) {
+        if (!account.current || !snapshot.current.some(d => d.id === id && d.status === 'IN_TRANSIT')) {
           alert('Entrega não disponível para conclusão local.');
           return;
         }
