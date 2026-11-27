@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { readOffline, writeOffline, type OfflineCompletion } from '@/lib/courier-offline';
 import { CourierDeliveryCard } from '@/components/courier/CourierDeliveryCard';
 //import { Truck, DollarSign, Loader2 } from 'lucide-react';
 import { Truck, DollarSign, Loader2, LogOut } from 'lucide-react';
@@ -22,6 +23,13 @@ interface Delivery {
 
 export default function CourierPage() {
   const router = useRouter();
+  const [online, setOnline] = useState(true);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [syncError, setSyncError] = useState('');
+  const busy = useRef(false);
+  const account = useRef('');
+  const queue = useRef<OfflineCompletion[]>([]);
+  const snapshot = useRef<Delivery[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const previousDeliveryIdsRef = useRef<string[]>([]);
@@ -53,7 +61,26 @@ export default function CourierPage() {
         cache: 'no-store',
       });
 
+      if (!res.ok) { setSyncError('Falha ao consultar entregas: HTTP ' + res.status); return; }
       if (res.ok) {
+        const owner = res.headers.get('X-Courier-Account');
+        if (!owner) {
+          const data: Delivery[] = await res.json();
+          setDeliveries(data.filter(d => d.status !== 'DELIVERED' && d.status !== 'CANCELLED'));
+          return;
+        }
+        if (account.current !== owner) {
+          account.current = owner;
+          queue.current = [];
+          try {
+            sessionStorage.setItem('rotix-courier-account', owner);
+            const saved = await readOffline<Delivery>(owner);
+            queue.current = saved?.pending ?? [];
+          } catch (error) {
+            console.warn('Armazenamento local indisponível', error);
+          }
+          setPendingCount(queue.current.length);
+        }
         const data: Delivery[] = await res.json();
 
         const filteredDeliveries = data.filter(
@@ -80,9 +107,12 @@ export default function CourierPage() {
         previousDeliveryIdsRef.current = currentIds;
         isFirstLoadRef.current = false;
 
-        setDeliveries(filteredDeliveries);
+        snapshot.current = filteredDeliveries.filter(d => d.status === 'IN_TRANSIT');
+        setDeliveries(filteredDeliveries.filter(d => !queue.current.some(q => q.id === d.id)));
+        try { await writeOffline(account.current, { deliveries: snapshot.current, pending: queue.current }); } catch (error) { console.warn('Cache offline indisponível', error); }
       }
     } catch (error) {
+      setSyncError('Não foi possível carregar as entregas.');
       console.error(
         'Erro ao carregar entregas do entregador:',
         error
@@ -93,8 +123,26 @@ export default function CourierPage() {
   }, [playNotificationSound]);
 
   useEffect(() => {
-    // Busca inicial
-    fetchDeliveries();
+    // Recupera somente a conta desta sessão do navegador.
+    const restore = async () => {
+      try {
+        if (!navigator.onLine) {
+          const owner = sessionStorage.getItem('rotix-courier-account');
+          if (owner) {
+            const saved = await readOffline<Delivery>(owner);
+            if (saved) {
+              account.current = owner;
+              queue.current = saved.pending;
+              snapshot.current = saved.deliveries;
+              setPendingCount(saved.pending.length);
+              setDeliveries(saved.deliveries.filter(d => !saved.pending.some(q => q.id === d.id)));
+            }
+          }
+          setIsLoading(false);
+        } else await fetchDeliveries();
+      } catch { setIsLoading(false); }
+    };
+    void restore();
 
     // Escuta eventos enviados pelo Service Worker
     const handleServiceWorkerMessage = (
@@ -134,6 +182,42 @@ export default function CourierPage() {
     };
   }, [fetchDeliveries]);
 
+  const syncPending = useCallback(async () => {
+    if (busy.current || !account.current || !navigator.onLine || !queue.current.length) return;
+    busy.current = true;
+    try {
+      const check = await fetch('/api/deliveries', { cache: 'no-store' });
+      if (!check.ok || check.headers.get('X-Courier-Account') !== account.current) return;
+      while (queue.current.length) {
+        const action = queue.current[0];
+        const res = await fetch(`/api/deliveries/${action.id}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(action.payload),
+        });
+        if (!res.ok) {
+          setSyncError('Conclusão pendente: servidor retornou ' + res.status);
+          break;
+        }
+        const remaining = queue.current.slice(1);
+        await writeOffline(account.current, { deliveries: snapshot.current.filter(d => d.id !== action.id), pending: remaining });
+        queue.current = remaining;
+        snapshot.current = snapshot.current.filter(d => d.id !== action.id);
+        setPendingCount(remaining.length);
+        setSyncError('');
+      }
+      await fetchDeliveries(true);
+    } catch { setSyncError('Aguardando conexão para sincronizar.'); }
+    finally { busy.current = false; }
+  }, [fetchDeliveries]);
+
+  useEffect(() => {
+    const update = () => { setOnline(navigator.onLine); if (navigator.onLine) { if (queue.current.length) void syncPending(); else void fetchDeliveries(true); } };
+    setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+  }, [syncPending, fetchDeliveries]);
+
   const handleUpdateStatus = async (
     id: string,
     newStatus: 'IN_TRANSIT' | 'DELIVERED',
@@ -152,6 +236,22 @@ export default function CourierPage() {
             );
           })
         : {};
+      if (newStatus === 'DELIVERED') {
+        if (!account.current || !snapshot.current.some(d => d.id === id)) {
+          alert('Entrega não disponível para conclusão local.');
+          return;
+        }
+        if (busy.current) { alert('Sincronização em andamento. Tente novamente.'); return; }
+        if (queue.current.some(q => q.id === id)) return;
+        const pending: OfflineCompletion[] = [...queue.current, { id, payload: { status: 'DELIVERED', completion_notes: extraData?.completion_notes, ...coordinates } }];
+        await writeOffline(account.current, { deliveries: snapshot.current, pending });
+        queue.current = pending;
+        setPendingCount(pending.length);
+        setDeliveries(previous => previous.filter(d => d.id !== id));
+        void syncPending();
+        return;
+      }
+      if (!navigator.onLine) { alert('Conecte-se para coletar uma entrega.'); return; }
       const res = await fetch(`/api/deliveries/${id}`, {
         method: 'PATCH',
         headers: {
@@ -192,6 +292,10 @@ export default function CourierPage() {
           <PushNotificationButton />
         </div>
 
+        <div role="status" className="rounded-xl border p-3 text-sm">
+          {online ? 'Online' : 'Offline'} · {pendingCount} conclusão(ões) pendente(s)
+          {syncError && <p>{syncError}</p>}
+        </div>
         {isLoading ? (
           <div className="flex flex-col items-center justify-center p-8 text-slate-400 text-xs gap-2">
             <Loader2 className="h-6 w-6 animate-spin text-[#002B5C]" />
