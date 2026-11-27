@@ -66,6 +66,7 @@ export default function CourierPage() {
         if (!owner) return;
         if (account.current !== owner) {
           account.current = owner;
+          sessionStorage.setItem('rotix-courier-account', owner);
           const saved = await readOffline<Delivery>(owner);
           queue.current = saved?.pending ?? [];
           setPendingCount(queue.current.length);
@@ -111,8 +112,26 @@ export default function CourierPage() {
   }, [playNotificationSound]);
 
   useEffect(() => {
-    // Busca inicial
-    fetchDeliveries();
+    // Recupera somente a conta desta sessão do navegador.
+    const restore = async () => {
+      try {
+        if (!navigator.onLine) {
+          const owner = sessionStorage.getItem('rotix-courier-account');
+          if (owner) {
+            const saved = await readOffline<Delivery>(owner);
+            if (saved) {
+              account.current = owner;
+              queue.current = saved.pending;
+              snapshot.current = saved.deliveries;
+              setPendingCount(saved.pending.length);
+              setDeliveries(saved.deliveries.filter(d => !saved.pending.some(q => q.id === d.id)));
+            }
+          }
+          setIsLoading(false);
+        } else await fetchDeliveries();
+      } catch { setIsLoading(false); }
+    };
+    void restore();
 
     // Escuta eventos enviados pelo Service Worker
     const handleServiceWorkerMessage = (
@@ -153,7 +172,7 @@ export default function CourierPage() {
   }, [fetchDeliveries]);
 
   const syncPending = useCallback(async () => {
-    if (busy.current || !account.current || !navigator.onLine) return;
+    if (busy.current || !account.current || !navigator.onLine || !queue.current.length) return;
     busy.current = true;
     try {
       const check = await fetch('/api/deliveries', { cache: 'no-store' });
@@ -212,7 +231,8 @@ export default function CourierPage() {
           alert('Entrega não disponível para conclusão local.');
           return;
         }
-        if (busy.current || queue.current.some(q => q.id === id)) return;
+        if (busy.current) { alert('Sincronização em andamento. Tente novamente.'); return; }
+        if (queue.current.some(q => q.id === id)) return;
         const pending: OfflineCompletion[] = [...queue.current, { id, payload: { status: 'DELIVERED', completion_notes: extraData?.completion_notes, ...coordinates } }];
         await writeOffline(account.current, { deliveries: snapshot.current, pending });
         queue.current = pending;
